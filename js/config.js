@@ -1,10 +1,9 @@
 // Cape Cycle configuration.
-// Leave SUPABASE_URL / SUPABASE_ANON_KEY empty to run in DEMO MODE (data lives in this browser's localStorage).
-// To go live: create the Supabase project, apply supabase/migrations/*.sql, then paste the project URL
-// and the PUBLISHABLE / anon key here. Never put the service_role / secret key in this file.
+// LIVE: backed by the james-sites Supabase project (all Cape Cycle objects are cc_-prefixed).
+// Set both values to "" to fall back to DEMO MODE (sample data in localStorage).
 export const CONFIG = {
-  SUPABASE_URL: "",
-  SUPABASE_ANON_KEY: "",
+  SUPABASE_URL: "https://oiousqgzqcjanikglkxl.supabase.co",
+  SUPABASE_ANON_KEY: "sb_publishable_IJHa5taHcttV2DSZq45fWQ_bVbRDbA2", // publishable key (safe for browsers). Never put the service_role/secret key here.
   FEES: { auction: 0.10, fixed: 0.08 },   // launch fees: 10% auction commission, 8% fixed price
   SOFT_CLOSE_MINUTES: 2,                  // a bid in the last 2 minutes extends the auction to 2 minutes from the bid
   MA_SALES_TAX: 0.0625,

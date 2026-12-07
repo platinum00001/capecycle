@@ -4,35 +4,35 @@ A local and online marketplace for used goods in Falmouth and the Upper Cape: ti
 
 **Live preview:** https://platinum00001.github.io/capecycle/
 
-Static site (HTML/CSS/vanilla JS modules, no build step), hosted free on GitHub Pages, with a Supabase backend ready to switch on.
+Static site (HTML/CSS/vanilla JS modules, no build step), hosted free on GitHub Pages, with a Supabase backend (shared `james-sites` project, `cc_` namespace).
 
-## Modes
-| Mode | When | Data |
-|---|---|---|
-| **Demo** (current) | `js/config.js` has empty `SUPABASE_URL` / `SUPABASE_ANON_KEY` | Seeded sample listings, all marked **Example**, in the browser's `localStorage`. Sign-in is instant (no email is sent). |
-| **Live** | URL + publishable/anon key filled in | Supabase Postgres + Auth (email magic link) + Storage (`listing-photos`). Bid rules are enforced server-side. |
+## Live configuration (current)
+- **Backend:** the existing `james-sites` Supabase project (`oiousqgzqcjanikglkxl`, https://oiousqgzqcjanikglkxl.supabase.co). It is shared with other sites, so **every Cape Cycle object is namespaced**: tables/views/functions are `public.cc_*`, internal functions live in the unexposed schema `capecycle_private`, the storage bucket is `cape-cycle-photos` (storage policies are named `capecycle: ...`). Nothing existing was altered, and there is deliberately **no trigger on `auth.users`** (profiles are created on first sign-in by `cc_ensure_profile()`).
+- **Frontend:** `js/config.js` holds the project URL and the **publishable** key (`sb_publishable_...`). Never put the service_role/secret key there. Set both values to `""` to fall back to demo mode (sample data in `localStorage`).
+- **Auth:** email magic link with the PKCE flow. The session is stored under the key `capecycle-auth`.
+- **Causes** are 4 placeholder rows named "(example)". Replace them with confirmed partners (`cc_causes`).
+- **Auction closing:** bids and soft-close are enforced in the database. The UI treats auctions past `ends_at` as ended. To also flip `status` to `sold`/`ended` automatically, enable `pg_cron` and schedule `select capecycle_private.close_ended_auctions()` every minute (not enabled, because this project is shared).
 
-Demo mode runs the same bid rules in `js/data-demo.js` (bid must beat the current bid plus the increment, must arrive before `ends_at`, sellers can't bid on their own items, a bid in the last 2 minutes pushes the end to 2 minutes after that bid).
-
-## Going live with Supabase
-1. Free a slot or create a project named `cape-cycle`. The free plan allows 2 active projects.
-2. Apply `supabase/migrations/20261206000000_cape_cycle_init.sql`, then `supabase/seed.sql` (example causes; replace them with confirmed partners).
-3. Auth: turn on the Email provider (magic link). Set the Site URL and redirect URL to the live site.
-4. Optional: enable `pg_cron` and schedule `select private.close_ended_auctions()` every minute.
-5. Put the project URL and **publishable/anon key** in `js/config.js`. Never use the service_role key.
-6. Run Supabase advisors (`get_advisors` / `supabase db advisors`).
+### Manual steps in the Supabase dashboard (Authentication → URL Configuration)
+1. Add `https://platinum00001.github.io/capecycle/` to **Redirect URLs** (otherwise magic links fall back to the project's Site URL).
+2. Free-plan email limits: the built-in SMTP only sends to addresses of your Supabase org members and is rate limited (about 2 emails/hour). Before public launch, set a custom SMTP sender (Authentication → SMTP Settings) such as Resend, Brevo or a Gmail app password.
 
 ### Schema
-`profiles`, `causes`, `listings` (type `auction|fixed`, `status`, `ends_at`, `reserve`, `price`, `start_price`, bid state), `bids`, `wanted_posts`, `wanted_responses`, `donations`, `ratings`, the `impact_totals` view, the `wanted_response_counts` view, and the `listing-photos` storage bucket. RLS is on for every table.
-- `public.place_bid(p_listing, p_amount)` is an RPC. A `BEFORE INSERT` trigger on `bids` (`private.bids_before_insert`) locks the listing row and enforces the rules, including the 2-minute soft close.
-- `public.buy_now(p_listing)` handles Buy-It-Now and free claims. On auctions it only works while the current bid is still below the Buy-It-Now price.
-- `private.listings_guard` stops clients from forging `current_bid`, `bid_count`, the high bidder, the buyer or a sale, and locks the end time, start price and reserve once bids exist.
-- Wanted responses are visible only to the poster and the responder. Everyone else sees a count.
-- Donations are visible only to the donor.
+`cc_profiles`, `cc_causes`, `cc_listings` (type `auction|fixed`, `status`, `ends_at`, `reserve`, `price`, `start_price`, bid state), `cc_bids`, `cc_wanted_posts`, `cc_wanted_responses`, `cc_donations`, `cc_ratings`, the `cc_impact_totals` view, and the `cape-cycle-photos` bucket. RLS is on for every table, with column-level grants.
+- `cc_place_bid(p_listing, p_amount)` is the bid RPC. A `BEFORE INSERT` trigger on `cc_bids` locks the listing row and enforces: auction only, active, before `ends_at`, not the seller, at least the minimum next bid. A bid landing in the last 2 minutes pushes `ends_at` to now + 2 minutes.
+- `cc_buy_now(p_listing)` handles Buy-It-Now and free claims (auctions only while the current bid is under the Buy-It-Now price).
+- `capecycle_private.listings_guard` stops clients forging `current_bid`, `bid_count`, the high bidder, the buyer or a sale, and locks the end time, start price and reserve once bids exist.
+- Wanted replies are visible only to the poster and the responder; everyone sees `response_count` (kept by a trigger). Donations are visible only to the donor.
 
 ### Tests
-- `supabase/tests/run_pglite.mjs` runs the migration and `test_bidding.sql` on embedded Postgres (PGlite) with stub auth and storage schemas: `npm i @electric-sql/pglite && node supabase/tests/run_pglite.mjs`.
-- `tests/e2e.mjs` is a headless-Chrome run through all the core flows in demo mode: `npm i puppeteer-core && node tests/e2e.mjs https://platinum00001.github.io/capecycle/`.
+- `supabase/tests/run_pglite.mjs`: the migration plus `test_bidding.sql` on embedded Postgres (PGlite) with stub auth/storage schemas.
+- `supabase/tests/live_rollback_test.sql`: the same rules against the real project, run in one transaction that always rolls back (it leaves no data behind).
+- `tests/e2e.mjs`: headless Chrome through every core flow in demo mode (`CONFIG` keys blank).
+- `tests/e2e-live.mjs`: live-mode smoke test (DB reads, magic-link wiring with a mocked email request).
+`npm i @electric-sql/pglite puppeteer-core` first.
+
+## Demo mode
+With empty `SUPABASE_URL`/`SUPABASE_ANON_KEY` the site shows an orange banner and uses seeded sample listings marked **Example** in `localStorage`; sign-in is instant and no email is sent. The same bid rules run in `js/data-demo.js`.
 
 ## Payments (Square, not live yet)
 Checkout spots show **"Pay via Square: coming soon"** and buyers arrange payment with the seller. To plug Square in:
